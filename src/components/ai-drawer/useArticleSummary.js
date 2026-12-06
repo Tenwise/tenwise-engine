@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fetchArticleSummaries, patchArticle, saveSummary } from '../../utils/api.js';
+import { hasArticleText } from '../../ai/context.js';
 import { streamSummaryTokens, summaryMessages } from '../../ai/tasks.js';
 import { voiceRecord } from '../../ai/voice.js';
 import { useStreamRun, whileCurrent } from '../../hooks/useStreamRun.js';
@@ -50,7 +51,9 @@ const copyWithLink = (summary, link) => navigator.clipboard.writeText(`${summary
 // it (a summary generated here is stored as 'manual' and never replaced by it).
 const fromArticle = (article) => ({ summary: article?.aiSummary || '', isBatchSummary: Boolean(article?.aiSummary) && article?.aiSummarySource !== 'manual' });
 const fresh = () => ({ summary: '', isBatchSummary: false });
-const canGenerate = (article, model) => Boolean(article && model);
+// Never without the article's text: a model given only the title makes a
+// summary up (the rail says why instead, AIRail.jsx).
+const canGenerate = (article, extractedContent, model) => Boolean(article && model) && hasArticleText(article, extractedContent);
 // Best effort: the summary is on screen either way.
 const storeManualSummary = (id, summary) => patchArticle(id, { aiSummary: summary, aiSummarySource: 'manual' }).catch(() => {});
 
@@ -74,7 +77,7 @@ function useSummaryGeneration({ article, extractedContent, model }) {
   const appendToken = useCallback((token) => setText((t) => ({ ...t, summary: t.summary + token })), []);
 
   const generate = useCallback(async () => {
-    if (summarizing || !canGenerate(article, model)) return;
+    if (summarizing || !canGenerate(article, extractedContent, model)) return;
     setSummarizing(true);
     setText(fresh());
     setError(null);

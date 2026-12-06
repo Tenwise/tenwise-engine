@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
-import { HiOutlineSparkles, HiOutlineXMark } from 'react-icons/hi2';
+import { HiOutlineArrowPath, HiOutlineArrowTopRightOnSquare, HiOutlineDocumentText, HiOutlineSparkles, HiOutlineXMark } from 'react-icons/hi2';
 import { cn } from '@/lib/utils';
+import { articleTextStatus } from '../../ai/context.js';
 import { nanoNeedsDownload } from '../../ai/models.js';
 import { pluginsOf } from '../../plugins/index.js';
 import { fetchAIModels } from '../../utils/api.js';
@@ -11,6 +12,7 @@ import VoiceStrips from './VoiceStrips.jsx';
 import AskBar from './AskBar.jsx';
 import ChatTab from './ChatTab.jsx';
 import HighlightsTab from './HighlightsTab.jsx';
+import { RailAction } from './parts.jsx';
 import ModelPicker from './ModelPicker.jsx';
 import SummaryTab from './SummaryTab.jsx';
 import { useAIModels } from './useAIModels.js';
@@ -88,9 +90,9 @@ const busyTabs = (summary, pluginTabs) => [
 ];
 
 function TabPanel({ tab, ctx }) {
-  const { ai, article, summary, pluginTabs, chat, highlights, onHighlightDeleted, suggest } = ctx;
+  const { ai, article, summary, pluginTabs, chat, highlights, onHighlightDeleted, suggest, textReady } = ctx;
   const busy = busyTabs(summary, pluginTabs);
-  const canRun = (id) => Boolean(ai.selectedModel) && busy.every((b) => b === id);
+  const canRun = (id) => Boolean(ai.selectedModel) && textReady && busy.every((b) => b === id);
   const plugin = PLUGIN_TABS.find((t) => t.id === tab);
   if (plugin) return <plugin.Panel tab={pluginTabs[tab]} canRun={canRun(tab)} />;
   if (tab === 'chat') return <ChatTab chat={chat} onSuggest={suggest} />;
@@ -113,13 +115,49 @@ function SetupNotice({ stage, ai }) {
   return <div className="border-b border-border p-4"><NanoDownloadNotice onDone={reloadModels} /></div>;
 }
 
+// Why the rail won't run, or only chats, on this article (articleTextStatus,
+// context.js): a model given only the title writes what such an article
+// usually says, so nothing is sent and the reader is told instead.
+const NO_TEXT = {
+  loading: 'Waiting for the article’s text to load…',
+  missing: 'This article’s text didn’t load, so AI has nothing to summarize or answer from. It won’t guess from the title.',
+  short: 'Only a short part of this article loaded: too little to summarize. You can still ask about what’s there.',
+};
+
+// What the rail may do with the article's text: everything when it's ready,
+// chat only when it's short. It is loading from the moment the article opens,
+// not only once the fetch has started, so nothing flashes "didn't load" first.
+function railText(article, extractedContent, extraction) {
+  const loading = Boolean(extraction.extracting) || extraction.settled === false;
+  const textStatus = articleTextStatus(article, extractedContent, loading);
+  return { textStatus, textReady: textStatus === 'ready', canChat: textStatus === 'ready' || textStatus === 'short' };
+}
+
+function NoTextNotice({ status, link, onRetry }) {
+  if (status === 'ready') return null;
+  return (
+    <div role="status" className="flex flex-col gap-2 border-b border-border px-4 py-3 text-[13px] leading-relaxed text-muted-foreground">
+      <p className="m-0 flex items-start gap-2"><HiOutlineDocumentText className="mt-0.5 size-4 shrink-0" /> {NO_TEXT[status]}</p>
+      {status !== 'loading' && link && (
+        <div className="flex flex-wrap items-center gap-0.5">
+          {onRetry && <RailAction onClick={onRetry}><HiOutlineArrowPath /> Try loading it again</RailAction>}
+          <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-primary hover:bg-[var(--bg-hover)] [&_svg]:size-3.5"><HiOutlineArrowTopRightOnSquare /> Read on the original site</a>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * The AI rail beside the open article: Summary, plugins' tabs, Chat and
  * Highlights, the voice it answers in, and an "Ask AI" box on every tab.
  * Resizable from its left edge; closed, it leaves a thin strip. Tab state
- * lives in hooks here (not in the tabs) so it survives tab switches.
+ * lives in hooks here (not in the tabs) so it survives tab switches. Nothing
+ * runs until the article's text has loaded, and a short text gets chat only
+ * (NoTextNotice); `extraction` is useArticleExtraction(): its `extracting`,
+ * `settled` and `retry` are used.
  */
-export default function AIRail({ isOpen, onClose, width, onResize, article, extractedContent, feedTitle, onSummarySaved, highlights = [], onHighlightDeleted }) {
+export default function AIRail({ isOpen, onClose, width, onResize, article, extractedContent, extraction = {}, feedTitle, onSummarySaved, highlights = [], onHighlightDeleted }) {
   const [tab, setTab] = useState('summary');
   const askRef = useRef(null);
   const ai = useAIModels();
@@ -130,9 +168,10 @@ export default function AIRail({ isOpen, onClose, width, onResize, article, extr
 
   if (!isOpen) return <RailStrip onOpen={onClose} />;
   const stage = railStage(ai);
+  const { textStatus, textReady, canChat } = railText(article, extractedContent, extraction);
   const ask = () => { setTab('chat'); chat.send(); };
   const suggest = (text) => { chat.setInput(text); askRef.current?.focus(); };
-  const ctx = { ai, article, summary, pluginTabs, chat, highlights, onHighlightDeleted, suggest };
+  const ctx = { ai, article, summary, pluginTabs, chat, highlights, onHighlightDeleted, suggest, textReady };
 
   return (
     <aside className="ai-drawer flex h-full shrink-0 flex-col overflow-hidden border-l border-border bg-[var(--bg-secondary)]" aria-label="AI assistant" style={{ width: `${width}px` }}>
@@ -143,8 +182,9 @@ export default function AIRail({ isOpen, onClose, width, onResize, article, extr
         <>
           <TabBar tab={tab} onChange={setTab} highlightCount={highlights.length} />
           <VoiceStrips />
+          <NoTextNotice status={textStatus} link={article?.link} onRetry={extraction.retry} />
           <div className="min-h-0 flex-1 overflow-y-auto"><TabPanel tab={tab} ctx={ctx} /></div>
-          <AskBar chat={chat} disabled={!model} onAsk={ask} inputRef={askRef} />
+          <AskBar chat={chat} disabled={!model || !canChat} noText={Boolean(model) && !canChat} onAsk={ask} inputRef={askRef} />
         </>
       )}
     </aside>

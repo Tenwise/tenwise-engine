@@ -3,19 +3,28 @@
 // when they need live output.
 import { streamChat } from '../utils/api.js';
 import { buildSystemPrompt, voiceInstructions } from './voice.js';
-import { articleContext } from './context.js';
+import { articleContext, hasArticleText } from './context.js';
 import { getPrompt } from './promptRegistry.js';
+import { GROUNDING, SHORT_TEXT } from './prompts.js';
+
+// The system prompt for a single-article task: the prompt, the reader's voice,
+// then the rule to stay within the article (GROUNDING), which goes last so
+// neither can override it. The rail sends no task without the article's text
+// (articleTextStatus in context.js); the rule is for whatever gets through.
+const groundedPrompt = (id, voice) => buildSystemPrompt(getPrompt(id), voice) + GROUNDING;
 
 // `voice` (voice.js) defaults to the reader's; tests pass their own.
 export function summaryMessages(article, extractedContent, voice = voiceInstructions()) {
   return [
-    { role: 'system', content: buildSystemPrompt(getPrompt('summary'), voice) },
+    { role: 'system', content: groundedPrompt('summary', voice) },
     { role: 'user', content: articleContext(article, extractedContent) },
   ];
 }
 
+// Chat may run on a short text (articleTextStatus 'short'); the model is told it's short.
 export function chatMessages(article, extractedContent, history, voice = voiceInstructions()) {
-  const system = `${buildSystemPrompt(getPrompt('chat'), voice)}\n\nARTICLE:\n${articleContext(article, extractedContent)}`;
+  const short = hasArticleText(article, extractedContent) ? '' : SHORT_TEXT;
+  const system = `${groundedPrompt('chat', voice)}${short}\n\nARTICLE:\n${articleContext(article, extractedContent)}`;
   return [{ role: 'system', content: system }, ...history];
 }
 

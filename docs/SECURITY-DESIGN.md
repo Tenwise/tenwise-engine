@@ -2,7 +2,7 @@
 
 _Code paths in backticks are relative to the engine's root; links point at the files directly._
 
-_Written: 20 October 2026. Reviewed 22 October 2026. Split from the Tenwise platform's document when the engine became its own project (25 October 2026). Update it in the same pull request as any change that crosses a trust boundary; see [Keeping this document current](#keeping-this-document-current)._
+_Written: 20 October 2026. Reviewed 22 October 2026. Split from the Tenwise platform's document when the engine became its own project (25 October 2026). A plugin's routes that call the engine's own API on this machine, and what that changes, 23 November 2026. Reviewed for the hosted app's AI agents (AGT-6): the engine is unchanged, 24 November 2026. Update it in the same pull request as any change that crosses a trust boundary; see [Keeping this document current](#keeping-this-document-current)._
 
 This is the Tenwise Engine's assurance case: the argument, with pointers to the code, that its security requirements are met. It covers the threat model, the trust boundaries, how secure design principles are applied, and how common weaknesses are countered. To report a vulnerability, follow [SECURITY.md](../SECURITY.md), not this document.
 
@@ -130,6 +130,7 @@ The engine alone serves this machine only. An app built on it can serve it at on
 - **Exactly one origin.** It must be a bare `http(s)` origin, with no path, query or credentials, or the server ignores it with a warning. `localOnly` then also accepts that origin's hostname as `Host` and that exact origin as `Origin`, and CORS answers it ([server/utils/loopback.js](../server/utils/loopback.js)). Every other site is still refused.
 - **Proxy-aware rate limits.** With a public origin, Express trusts one proxy hop (`trust proxy` = 1), so rate limits count the visitor rather than the proxy.
 - **The API still has no authentication.** The proxy in front is the login; whoever runs such an install owns that part.
+- **A plugin may call the engine's own API on this machine.** A plugin route can answer by calling the engine's routes at `http://127.0.0.1:<port>`, so the engine's own checks and limits run on what it asks. Those requests pass `localOnly` like any request from this machine, so such a route is as trusted as the proxy that lets requests reach it: the hosted app's `/api/v1` facade for AI agents does this, and only its Worker, after checking a token, its scopes and the plan, can reach it (the platform's security design, Agent access). The engine itself adds no route and no check for it.
 
 Tests: [server/index.test.js](../server/index.test.js) checks that `PUBLIC_ORIGIN` alone doesn't open the API to that origin, and that a hosting plugin naming it does, for that origin only.
 
@@ -153,6 +154,8 @@ Tests: `server/db/*.test.js`, including [search.test.js](../server/db/search.tes
 ### Prompt injection
 
 An article can contain text written to steer the model. The AI has no tools: it cannot fetch URLs, run commands or write data. Its output is stored as the summary the user asked for, and shown as text. The worst case is a misleading summary of a hostile article.
+
+An app built on the engine may let an outside AI agent act on the library through its own routes (the hosted app's agent access does, through its v1 facade). Such an agent reads the same article text and does have tools, so that app owns the risk and limits what the tools can do; the engine adds nothing for it (the platform's security design, Agent access).
 
 ### Resource exhaustion
 

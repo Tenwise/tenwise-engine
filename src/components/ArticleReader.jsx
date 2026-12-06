@@ -154,7 +154,7 @@ export default function ArticleReader({
           width={rail.width}
           onResize={rail.resize}
           article={current}
-          extractedContent={extracted}
+          extractedContent={extracted} extraction={extraction}
           feedTitle={feedTitle}
           onSummarySaved={onSummarySaved}
           highlights={highlights}

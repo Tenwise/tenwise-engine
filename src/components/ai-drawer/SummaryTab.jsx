@@ -12,13 +12,13 @@ function saveState({ saving, saved }) {
   return { label: 'Save', Icon: HiOutlineBookmarkSquare };
 }
 
-function SummaryActions({ article, s }) {
+function SummaryActions({ article, s, canGenerate }) {
   if (s.summarizing) return <RailAction onClick={s.stop}>Stop</RailAction>;
   const xText = `${s.summary.slice(0, 200)}…`;
   const { label, Icon } = saveState(s);
   return (
     <div className="flex flex-wrap items-center gap-0.5">
-      <RailAction onClick={s.generate}><HiOutlineArrowPath /> Regenerate</RailAction>
+      <RailAction onClick={s.generate} disabled={!canGenerate}><HiOutlineArrowPath /> Regenerate</RailAction>
       <RailAction onClick={s.copy}>{s.copied ? <HiOutlineCheck /> : <HiOutlineClipboardDocument />} {s.copied ? 'Copied' : 'Copy'}</RailAction>
       <RailAction onClick={() => shareOnLinkedIn(article?.link)}><FaLinkedinIn /> LinkedIn</RailAction>
       <RailAction onClick={() => shareOnX(article?.link, xText)}>X</RailAction>
@@ -46,7 +46,7 @@ export default function SummaryTab({ article, s, canGenerate }) {
   return (
     <div className="flex flex-col gap-3 p-4">
       {!hasResult && !s.error && <EmptySummary queued={article?.aiStatus === 'queued'} canGenerate={canGenerate} onGenerate={s.generate} />}
-      {s.error && <RailError message={s.error}><RailAction onClick={s.generate}>Retry</RailAction></RailError>}
+      {s.error && <RailError message={s.error}><RailAction onClick={s.generate} disabled={!canGenerate}>Retry</RailAction></RailError>}
       {hasResult && (
         <>
           {s.isBatchSummary && <RailLabel>Background summary</RailLabel>}
@@ -54,7 +54,7 @@ export default function SummaryTab({ article, s, canGenerate }) {
             {s.summary}
             {s.summarizing && <TypingCursor />}
           </p>
-          <SummaryActions article={article} s={s} />
+          <SummaryActions article={article} s={s} canGenerate={canGenerate} />
         </>
       )}
     </div>

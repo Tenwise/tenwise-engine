@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { hasChatText } from '../../ai/context.js';
 import { chatMessages, streamTokens } from '../../ai/tasks.js';
 import { useStreamRun, whileCurrent } from '../../hooks/useStreamRun.js';
 import { useTokenBuffer } from '../../hooks/useTokenBuffer.js';
@@ -44,7 +45,8 @@ export function useArticleChat({ article, extractedContent, model }) {
   const send = useCallback(async () => {
     const text = input.trim();
     if (loading) return;
-    if (!text || !model) return;
+    // Without the article's text the answer would be made up (AIRail.jsx says why).
+    if (!text || !model || !hasChatText(article, extractedContent)) return;
     const history = [...messages, { role: 'user', content: text }];
     setMessages([...history, { role: 'assistant', content: '' }]);
     setInput('');

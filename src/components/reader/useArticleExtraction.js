@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import * as api from '../../utils/api.js';
 import { useOnKeyChange } from '../../hooks/useOnKeyChange.js';
 
@@ -14,7 +14,8 @@ function recordFailure(err, setError, setFailure) {
  * Full-text extraction from the source URL; aborted when the article changes.
  * `settled` turns true once the content shown will no longer change: the
  * extraction finished or failed, or there is no link to extract from.
- * `failure` is the server's { reason, site } when it failed.
+ * `failure` is the server's { reason, site } when it failed. `retry()` fetches
+ * the page again (the AI rail offers it when the article's text didn't load).
  */
 export function useArticleExtraction(articleId, link) {
   const [content, setContent] = useState(null);
@@ -22,6 +23,7 @@ export function useArticleExtraction(articleId, link) {
   const [error, setError] = useState(null);
   const [failure, setFailure] = useState(null);
   const [finished, setFinished] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useOnKeyChange(articleId, () => {
     setContent(null);
@@ -29,6 +31,7 @@ export function useArticleExtraction(articleId, link) {
     setFailure(null);
     setExtracting(false);
     setFinished(false);
+    setAttempt(0);
   });
 
   useEffect(() => {
@@ -36,6 +39,8 @@ export function useArticleExtraction(articleId, link) {
     const controller = new AbortController();
     const run = async () => {
       setExtracting(true);
+      setError(null);
+      setFailure(null);
       try {
         const data = await api.extractArticle(link, controller.signal);
         if (data.content) setContent(data.content);
@@ -50,7 +55,8 @@ export function useArticleExtraction(articleId, link) {
     };
     run();
     return () => controller.abort();
-  }, [articleId, link]);
+  }, [articleId, link, attempt]);
 
-  return { content, extracting, error, failure, settled: finished || !link };
+  const retry = useCallback(() => setAttempt((n) => n + 1), []);
+  return { content, extracting, error, failure, settled: finished || !link, retry };
 }

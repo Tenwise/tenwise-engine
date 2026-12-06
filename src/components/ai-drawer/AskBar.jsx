@@ -1,6 +1,10 @@
 import { HiOutlineArrowUp, HiOutlineStop } from 'react-icons/hi2';
 
-const PLACEHOLDER = { ready: 'Ask AI about this article…', disabled: 'Choose an AI model to ask questions' };
+const PLACEHOLDER = { ready: 'Ask AI about this article…', disabled: 'Choose an AI model to ask questions', noText: 'Nothing to ask about until the article’s text loads' };
+function placeholderFor(disabled, noText) {
+  if (noText) return PLACEHOLDER.noText;
+  return disabled ? PLACEHOLDER.disabled : PLACEHOLDER.ready;
+}
 
 // Ask while idle, Stop while an answer streams.
 function SendButton({ loading, canAsk, onAsk, onStop }) {
@@ -22,9 +26,9 @@ function SendButton({ loading, canAsk, onAsk, onStop }) {
 /**
  * "Ask AI about this article", pinned to the foot of the rail on every tab.
  * Sending switches to the Chat tab, where the answer streams in.
- * chat = useArticleChat().
+ * chat = useArticleChat(); `noText` says the article's text didn't load.
  */
-export default function AskBar({ chat, disabled, onAsk, inputRef }) {
+export default function AskBar({ chat, disabled, noText, onAsk, inputRef }) {
   const { input, setInput, loading, stop } = chat;
   const canAsk = !disabled && Boolean(input.trim());
   const ask = () => { if (canAsk) onAsk(); };
@@ -43,7 +47,7 @@ export default function AskBar({ chat, disabled, onAsk, inputRef }) {
           disabled={disabled}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder={PLACEHOLDER[disabled ? 'disabled' : 'ready']}
+          placeholder={placeholderFor(disabled, noText)}
           aria-label="Ask AI about this article"
           className="max-h-32 min-h-6 flex-1 resize-none border-0 bg-transparent py-1 font-sans text-[13px] leading-snug text-foreground shadow-none outline-none field-sizing-content"
         />
