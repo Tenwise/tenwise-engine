@@ -6,11 +6,29 @@ import { join } from 'path';
 
 let reader;
 let pages;
+let plugins;
 before(async () => {
   // Point the db layer at a throwaway directory before it opens anything.
   process.env.TENWISE_DATA_DIR = mkdtempSync(join(tmpdir(), 'tenwise-bulk-'));
   reader = await import('./reader.js');
   pages = await import('./articlePages.js');
+  plugins = await import('../plugins.js');
+});
+
+test("bulkInsertArticles tells plugins the new articles' ids, and a plugin that fails never fails the insert", (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const told = [];
+  plugins.setPlugins([{ articlesAdded: () => { throw new Error('boom'); } }, { articlesAdded: (db, ids) => told.push(ids) }]);
+  try {
+    const feed = reader.createFeed({ title: 'Told', url: 'https://told.example/rss' });
+    const items = [{ guid: 't1', title: 'One', summary: '', content: '' }, { guid: 't2', title: 'Two', summary: '', content: '' }];
+    assert.equal(reader.bulkInsertArticles(feed.id, items), 2);
+    assert.equal(reader.bulkInsertArticles(feed.id, items), 0, 'nothing new the second time');
+    const ids = pages.getArticlePage('feed', feed.id).articles.map((a) => a.id).sort((a, b) => a - b);
+    assert.deepEqual(told, [ids]);
+  } finally {
+    plugins.setPlugins([]);
+  }
 });
 
 test('bulk updates work past SQLite\'s 32,766-variable limit', () => {

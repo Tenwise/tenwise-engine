@@ -181,6 +181,8 @@ export async function safeFetch(rawUrl, options = {}, request = guardedRequest) 
     const res = await request(current, { ...options, redirect: 'manual' });
     const isRedirect = res.status >= 300 && res.status < 400 && res.headers.has('location');
     if (!isRedirect) return res;
+    // A redirect's body is never read: cancel it so its connection is let go.
+    await res.body?.cancel().catch(() => {});
     const next = new URL(res.headers.get('location'), current).href;
     await assertPublicHttpUrl(next); // re-validate before following
     current = next;

@@ -326,8 +326,10 @@ export async function fetchAIModels() {
  * @param {string} model
  * @param {{role:string, content:string}[]} messages
  * @param {AbortSignal} [signal]
- * @param {{purpose?: 'summary'|'chat'|'brief'|'check'}} [options] what the
- *   answer is for; a plugin engine may use it (a model or a length per purpose)
+ * @param {{purpose?: 'summary'|'chat'|'brief'|'check'|'social'|'proactive', ticket?: string}} [options] what the
+ *   answer is for; a plugin engine may use it (a model or a length per purpose).
+ *   ticket: an opaque value a server in front attached to the work (thesis
+ *   sorting's batch), passed on by an engine that wants it
  * @returns {AsyncGenerator<string>}
  */
 export function streamChat(model, messages, signal, options = {}) {

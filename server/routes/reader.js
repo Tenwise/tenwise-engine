@@ -3,7 +3,7 @@ import { muteCondition } from '../../shared/rules.js';
 import {
   createFolder, listFolders, updateFolderById, removeFolderById, removeFolderAndFeedsById,
   findFolderByName,
-  createFeed, listFeeds, listRemovedFeeds, getFeed, updateFeed, removeFeed,
+  createFeed, SourceLimitError, listFeeds, listRemovedFeeds, getFeed, updateFeed, removeFeed,
   bulkInsertArticles, getArticleById, findArticleByLink, setArticleImage,
   updateArticle, bulkUpdateArticles, getArticlesByAiStatus,
   getQueueCount, resetProcessingToQueued, claimNextQueued, getCounts, clearAll,
@@ -144,12 +144,24 @@ router.put('/feeds/:id/author-settings', (req, res) => {
   catch (err) { sendGroupError(res, err); }
 });
 
+// The hosted app's Free plan follows at most this many sources. Its Worker
+// refuses the add before it gets here (gate.js), but two adds at once could
+// both pass that count, so the engine counts again in the same transaction as
+// the insert. Only the Worker sets x-tenwise-access: it drops one a browser
+// sends. A run of the engine on its own never gets it and has no limit.
+export const FREE_SOURCES = 100;
+const ACCESS_HEADER = 'x-tenwise-access';
+const sourceLimitOf = (req) => (req.get(ACCESS_HEADER) === 'free' ? FREE_SOURCES : null);
+
 router.post('/feeds', (req, res) => {
   const { url } = req.body;
   if (!url?.trim()) return res.status(400).json({ error: 'url is required' });
-  try { res.status(201).json(createFeed(req.body)); }
+  try { res.status(201).json(createFeed(req.body, { maxSources: sourceLimitOf(req) })); }
   catch (err) {
     if (err.message === 'Feed already exists') return res.status(409).json({ error: err.message });
+    if (err instanceof SourceLimitError) {
+      return res.status(402).json({ error: `Free follows up to ${err.max} sources. Remove one to add another, or move to Reader or Plus for unlimited sources.`, access: 'free', feature: 'sources', billing: '/billing' });
+    }
     sendDbError(res, err);
   }
 });

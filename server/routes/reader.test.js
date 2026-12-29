@@ -295,3 +295,30 @@ test('the database path is in the data directory, and clearing it removes everyt
   assert.deepEqual((await api.get('/folders')).body, []);
   assert.equal((await api.get('/articles/counts')).body.total, 0);
 });
+
+// SEC1-L4: the hosted Free plan's source limit, counted in the same transaction as the insert.
+test('with x-tenwise-access: free, following stops at FREE_SOURCES, even for adds at once', async () => {
+  const { FREE_SOURCES } = await import('./reader.js');
+  await api.delete('/all');
+  const free = (url) => fetch(`${api.base}/feeds`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-tenwise-access': 'free' }, body: JSON.stringify({ title: url, url }) });
+  for (let i = 1; i < FREE_SOURCES; i += 1) assert.equal((await free(`https://limit${i}.example/rss`)).status, 201);
+  // One place left, many asking for it at once: one gets it.
+  const racing = await Promise.all(Array.from({ length: 8 }, (_, i) => free(`https://race${i}.example/rss`)));
+  assert.deepEqual(racing.map((r) => r.status).sort(), [201, 402, 402, 402, 402, 402, 402, 402]);
+  const refused = await racing.find((r) => r.status === 402).json();
+  assert.equal(refused.feature, 'sources');
+  assert.equal(refused.access, 'free');
+  assert.equal((await api.get('/feeds')).body.length, FREE_SOURCES);
+  // Bringing a removed feed back is following it again.
+  const first = (await api.get('/feeds')).body[0];
+  await api.delete(`/feeds/${first.id}`);
+  assert.equal((await free('https://another.example/rss')).status, 201);
+  assert.equal((await free(first.url)).status, 402);
+  // Without the header (the engine on its own, or a paid plan) there is no limit.
+  assert.equal((await api.post('/feeds', { title: 'Paid', url: 'https://paid.example/rss' })).status, 201);
+  for (const access of ['full', 'reader', 'FREE ']) {
+    const res = await fetch(`${api.base}/feeds`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-tenwise-access': access }, body: JSON.stringify({ title: access, url: `https://${access.trim().toLowerCase()}x.example/rss` }) });
+    assert.equal(res.status, 201, access);
+  }
+  await api.delete('/all');
+});

@@ -304,4 +304,20 @@ export const MIGRATIONS = [
       CREATE INDEX idx_author_settings_group ON author_settings(group_id);
     `),
   },
+  { version: 18, description: 'Reserved: does nothing (a plugin keeps its own tables; see server/plugins.js, migrations)', up: () => {} },
+  { version: 19, description: 'Reserved: does nothing (a plugin keeps its own tables; see server/plugins.js, migrations)', up: () => {} },
+  { version: 20, description: 'Reserved: does nothing (a plugin keeps its own tables; see server/plugins.js, migrations)', up: () => {} },
+  { version: 21, description: 'Reserved: does nothing (a plugin keeps its own tables; see server/plugins.js, migrations)', up: () => {} },
+  { version: 22, description: 'Reserved: does nothing (a plugin keeps its own tables; see server/plugins.js, migrations)', up: () => {} },
+  { version: 23, description: 'Reserved: does nothing (a plugin keeps its own tables; see server/plugins.js, migrations)', up: () => {} },
+  {
+    version: 24,
+    description: "Each plugin's own schema version, for the tables a plugin's migrations add (server/plugins.js, migrations)",
+    up: (db) => db.exec(`
+      CREATE TABLE plugin_schema (
+        plugin  TEXT PRIMARY KEY,
+        version INTEGER NOT NULL
+      );
+    `),
+  },
 ];

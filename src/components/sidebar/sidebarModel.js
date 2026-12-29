@@ -8,15 +8,34 @@ import { fetchCounts, fetchHighlightsCount } from '../../utils/api.js';
 // Views added by plugins (src/plugins/index.js); each brings a useCount hook.
 const PLUGIN_NAV = pluginsOf('navItems');
 
-/** Navigation entries, the app's then the plugins'; count(c) reads the badge from the counts object. */
-export const NAV_ITEMS = [
+/**
+ * The app's navigation entries with the plugins' placed in: each after the
+ * entry its `after` names (a type), or at the end. Plugins keep their order.
+ */
+export function placeNavItems(own, added) {
+  const items = [...own];
+  for (const item of added) {
+    const at = item.after ? items.findIndex((other) => other.type === item.after) : -1;
+    // After the named entry and any plugin entries already placed after it.
+    let index = at === -1 ? items.length : at + 1;
+    while (at !== -1 && index < items.length && items[index].after === item.after) index += 1;
+    items.splice(index, 0, item);
+  }
+  return items;
+}
+
+/**
+ * Navigation entries, the app's then the plugins'; count(c) reads the badge
+ * from the counts object. rail: false keeps one to the sidebar (and ⌘K), off
+ * the app rail; after: a type places a plugin's entry after that one.
+ */
+export const NAV_ITEMS = placeNavItems([
   { type: 'all', label: 'All Articles', Icon: HiOutlineNewspaper, count: (c) => c.total },
   { type: 'today', label: 'Today', Icon: HiOutlineCalendar, count: (c) => c.today },
   { type: 'saved', label: 'Saved', Icon: HiOutlineBookmark, count: (c) => c.saved },
   { type: 'highlights', label: 'Highlights', Icon: HiOutlinePencilSquare, count: (c) => c.highlights },
   { type: 'library', label: 'AI Summaries', iconTitle: 'AI Summaries Library', Icon: HiOutlineSparkles, count: (c) => c.library },
-  ...PLUGIN_NAV.map((item) => ({ ...item, count: (c) => c[item.type] })),
-];
+], PLUGIN_NAV.map((item) => ({ ...item, count: (c) => c[item.type] })));
 
 // Where the menu opens: at the pointer, or under the "…" button when it was
 // pressed from the keyboard (a keyboard click has detail 0 and no pointer position).

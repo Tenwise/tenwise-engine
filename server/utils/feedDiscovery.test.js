@@ -100,3 +100,47 @@ test('a guess that answers like a feed but isn\'t one is dropped', async () => {
   });
   assert.deepEqual((await discoverFeeds(SITE, site.request)).map((f) => [f.url, f.title]), [['http://93.184.216.34/rss', 'RSS']]);
 });
+
+test('a page is read up to 2 MB, not whole: a bigger page is given up on (SEC1-M11)', async () => {
+  let pulled = 0;
+  let cancelled = false;
+  const chunk = new TextEncoder().encode(`<a href="/feed">x</a>${' '.repeat(64 * 1024)}`);
+  // 8 MB, in 64 KB chunks (a real attack has no end at all).
+  const endless = () => new Response(new ReadableStream({
+    pull(controller) { pulled += 1; if (pulled > 128) controller.close(); else controller.enqueue(chunk); },
+    cancel() { cancelled = true; },
+  }), { headers: { 'content-type': 'text/html' } });
+  const site = fakeSite({ 'GET /': endless, 'HEAD /feed': head('application/rss+xml'), 'GET /feed': rss('Probed') });
+  const feeds = await discoverFeeds(SITE, site.request);
+  assert.equal(cancelled, true, 'the page body is cancelled at the cap');
+  assert.ok(pulled * chunk.byteLength <= 2 * 1024 * 1024 + 2 * chunk.byteLength, `read ${pulled} chunks`);
+  // Over the cap the page is unreadable, so discovery falls back to probing.
+  assert.deepEqual(feeds.map((f) => f.title), ['Probed']);
+});
+
+test('only http(s) feed links are offered: javascript:, data: and others are dropped (SEC1-L15)', async () => {
+  const site = fakeSite({
+    'GET /': html([
+      '<link rel="alternate" type="application/rss+xml" title="Bad" href="javascript:alert(1)//feed">',
+      '<link rel="alternate" type="application/rss+xml" title="Data" href="data:application/rss+xml,<rss/>">',
+      '<link rel="alternate" type="application/rss+xml" title="Ftp" href="ftp://e.example/feed.xml">',
+      '<link rel="alternate" type="application/rss+xml" title="Broken" href="http://[oops/feed">',
+      '<link rel="alternate" type="application/atom+xml" title="Good" href="/atom.xml">',
+    ].join('')),
+  });
+  const feeds = await discoverFeeds(SITE, site.request);
+  assert.deepEqual(feeds.map((f) => [f.title, f.url]), [['Good', 'http://93.184.216.34/atom.xml']]);
+});
+
+test('a guess that answers with an error status has its body cancelled (SEC1-L17)', async () => {
+  let cancelled = false;
+  const refused = () => new Response(new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(1024)); },
+    cancel() { cancelled = true; },
+  }), { status: 500, headers: { 'content-type': 'application/rss+xml' } });
+  // A probed path that answers HEAD like a feed, then fails when read.
+  const site = fakeSite({ 'GET /': html('<title>No feeds here</title>'), 'HEAD /feed': head('application/rss+xml'), 'GET /feed': refused });
+  assert.deepEqual(await discoverFeeds(SITE, site.request), []);
+  assert.ok(site.calls.includes('GET /feed'), site.calls.join(', '));
+  assert.equal(cancelled, true);
+});

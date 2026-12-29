@@ -23,10 +23,12 @@ import refreshRouter from './routes/refresh.js';
 import pagesRouter from './routes/pages.js';
 import notesExportRouter from './routes/notesExport.js';
 import { startAutoRefresh } from './refresh/autoRefresh.js';
-import { loadPlugins, ollamaEnabled, pluginPublicOrigin, pluginRoutes, setPlugins } from './plugins.js';
+import { loadPlugins, ollamaEnabled, pluginPublicOrigin, pluginRoutes, runPluginMigrations, setPlugins } from './plugins.js';
 
 // Features added by plugins (server/plugins.js); none unless TENWISE_SERVER_PLUGINS names a list.
 setPlugins(await loadPlugins(process.env.TENWISE_SERVER_PLUGINS));
+// Their own tables, before any route or refresh can use them.
+runPluginMigrations(db);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3001;

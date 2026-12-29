@@ -1,13 +1,22 @@
 import { HiOutlineArrowTopRightOnSquare } from 'react-icons/hi2';
 import { Button } from '@/components/ui/button';
-import { estimateReadTime, formatDate } from '../../utils/helpers.js';
+import { estimateReadTime, formatDate, htmlToText } from '../../utils/helpers.js';
+import { pluginsOf } from '../../plugins/index.js';
 import { Citation } from '../library/Citation.jsx';
 import { articleCitationSource } from '../library/citationModel.js';
 import InCollections from './InCollections.jsx';
+import { kickerExtras } from './readerSections.js';
 import SaveNote from './SaveNote.jsx';
 
-// Kicker above the headline: source, then date, read time and author.
-function Kicker({ article, feedTitle, displayContent }) {
+// Plugins' parts of the reader (src/plugins/index.js, readerSections), fixed
+// when the bundle loads, so their hooks run in the same order every render.
+const SECTIONS = pluginsOf('readerSections');
+
+const plainText = (html, displayContent) => htmlToText(html || displayContent || '');
+
+// Kicker above the headline: source, then date, read time and author, and
+// what plugins' reader sections add (readerSections, kicker).
+function Kicker({ article, feedTitle, displayContent, extras = [] }) {
   const details = [formatDate(article.publishedAt), estimateReadTime(displayContent), article.author && `By ${article.author}`];
   return (
     <div className="mb-4 flex flex-wrap items-baseline gap-x-1.5 gap-y-1 font-mono text-[11.5px] uppercase tracking-[0.04em] text-[var(--text-tertiary)]">
@@ -15,6 +24,7 @@ function Kicker({ article, feedTitle, displayContent }) {
       {details.filter(Boolean).map((detail) => (
         <span key={detail}><span className="mr-1 text-[var(--text-muted)]">·</span>{detail}</span>
       ))}
+      {extras.map(({ id, node }) => <span key={id}><span className="mr-1 text-[var(--text-muted)]">·</span>{node}</span>)}
     </div>
   );
 }
@@ -73,16 +83,18 @@ function KeptDetails({ article, feed }) {
 
 /**
  * Kicker, headline, your note, collections and citation on a saved article,
- * the AI brief when there is one, and the body. While
+ * the AI brief when there is one, the body, and plugins' reader sections under it. While
  * extraction runs, the feed's own HTML (if any) is shown; afterwards, the
  * best available content, under `fallback` (why the full article is missing)
  * when there is one. The body's HTML is styled by reader.css
  * (.reader-article-content), since it is arbitrary article markup.
  */
 export default function ReaderBody({ article, note, brief, feed, extracting, previewHtml, html, displayContent, fallback }) {
+  const sections = SECTIONS.map((section) => ({ section, state: section.useSection({ article, ready: !extracting }) }));
+  const extras = kickerExtras(sections);
   return (
     <>
-      <Kicker article={article} feedTitle={feed?.title} displayContent={displayContent} />
+      <Kicker article={article} feedTitle={feed?.title} displayContent={displayContent} extras={extras} />
       <h1
         className="m-0 mb-7 text-[clamp(30px,2.4vw+12px,44px)] leading-[1.1] font-[560] tracking-[-0.02em] text-balance text-foreground"
         style={{ fontFamily: 'var(--reader-font-family)' }}
@@ -95,6 +107,7 @@ export default function ReaderBody({ article, note, brief, feed, extracting, pre
       {brief && <InBrief text={brief} />}
       {extracting && previewHtml && <div className="reader-article-content" dangerouslySetInnerHTML={{ __html: previewHtml }} />}
       {!extracting && <ArticleText link={article.link} html={html} displayContent={displayContent} fallback={fallback} />}
+      {!extracting && sections.map(({ section, state }) => <section.Section key={section.id} article={article} articleText={plainText(html, displayContent)} state={state} />)}
     </>
   );
 }

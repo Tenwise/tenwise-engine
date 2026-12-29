@@ -15,8 +15,18 @@
 //   ollama               false to leave out the Ollama engine: its routes
 //                        aren't mounted, for an install with no Ollama beside
 //                        it (the hosted app's containers).
+//   id                   the plugin's name; needed with migrations
+//   migrations           [{ version, description, up(db) }] for the plugin's
+//                        own tables in the app's database, versions from 1,
+//                        kept in plugin_schema by id (db/migrate.js,
+//                        migratePlugin). Run once at startup, after the app's
+//                        own and before any route or refresh.
+//   articlesAdded        (db, ids) => void, after new articles are inserted
+//                        (db/reader.js, bulkInsertArticles), with their ids.
+//                        A plugin that throws is logged; the insert stands.
 import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { migratePlugin } from './db/migrate.js';
 
 let active = [];
 
@@ -60,3 +70,23 @@ export const pluginPublicOrigin = () => active.find((plugin) => plugin.publicOri
 
 /** Whether the Ollama engine's routes are mounted: yes, unless a plugin sets `ollama: false`. */
 export const ollamaEnabled = () => !active.some((plugin) => plugin.ollama === false);
+
+/** Runs every plugin's own migrations (see migrations above), in plugin order. */
+export function runPluginMigrations(db) {
+  for (const plugin of active) {
+    if (plugin.migrations?.length) migratePlugin(db, plugin.id, plugin.migrations);
+  }
+}
+
+/** Tells every plugin which articles were just added; a plugin that fails is logged and skipped. */
+export function pluginArticlesAdded(db, ids) {
+  if (ids.length === 0) return;
+  for (const plugin of active) {
+    if (typeof plugin.articlesAdded !== 'function') continue;
+    try {
+      plugin.articlesAdded(db, ids);
+    } catch (err) {
+      console.warn(`A plugin's articlesAdded failed: ${err.message}`);
+    }
+  }
+}

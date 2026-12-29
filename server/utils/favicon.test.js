@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createFaviconCache, iconLinksInHtml, isValidHostname } from './favicon.js';
+import { createFaviconCache, fetchIcon, iconLinksInHtml, isValidHostname } from './favicon.js';
 
 test('isValidHostname accepts DNS names and rejects everything else', () => {
   assert.ok(isValidHostname('www.theverge.com'));
@@ -40,4 +40,15 @@ test('createFaviconCache serves stored icons and remembers recent misses without
   assert.deepEqual(await cache.get('has.example'), { type: 'image/png', body: Buffer.from('png') });
   assert.equal(await cache.get('none.example'), null);
   assert.deepEqual(writes, []);
+});
+
+test('fetchIcon cancels the body of an answer that isn\'t an image, and reads one that is (SEC1-L17)', async () => {
+  let cancelled = 0;
+  const stream = () => new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(1024)); }, cancel() { cancelled += 1; } });
+  assert.equal(await fetchIcon('https://e.example/favicon.ico', async () => new Response(stream(), { headers: { 'content-type': 'text/html' } })), null);
+  assert.equal(await fetchIcon('https://e.example/favicon.ico', async () => new Response(stream(), { status: 404, headers: { 'content-type': 'image/png' } })), null);
+  assert.equal(cancelled, 2);
+  const icon = await fetchIcon('https://e.example/i.png', async () => new Response(new Uint8Array([137, 80, 78, 71]), { headers: { 'content-type': 'image/png' } }));
+  assert.equal(icon.type, 'image/png');
+  assert.equal(icon.body.length, 4);
 });

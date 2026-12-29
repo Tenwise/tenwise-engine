@@ -5,6 +5,19 @@
 // setPlugins). vite.config.js points it at another list when TENWISE_PLUGINS
 // is set. Slots so far (docs/ARCHITECTURE.md lists them all):
 //
+//   navItems      { type, label, iconTitle?, Icon, useCount(), rail?, after? }
+//                 A view in the sidebar, the app rail and ⌘K, shown by the
+//                 `views` entry of the same type. useCount() gives its badge.
+//                 rail: false keeps it off the app rail; after: a type
+//                 places it after that entry (sidebarModel.js, placeNavItems).
+//   views         { type, Screen }
+//                 The screen for a navItems type.
+//   readerSections { id, useSection({ article, ready }), kicker?(state), Section({ article, articleText, state }) }
+//                 Something of the plugin's in the reader. useSection runs on
+//                 every render of the reader's body (ready: the body is on
+//                 screen) and returns state; kicker(state) returns a short
+//                 node for the line above the headline, or null; Section
+//                 renders under the article once it has loaded.
 //   addFeedTabs   { id, label, Icon, useTab(status), Panel({ tab, loading, adder }), open?(tab, request) }
 //                 (emit('open-add-feed', { tab: id }) opens Add feeds on it)
 //                 A tab in Add feeds. useTab is called once per dialog, so the

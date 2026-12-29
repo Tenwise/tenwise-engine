@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import { migrate, getSchemaVersion, validateMigrations } from './migrate.js';
+import { getPluginVersion, migrate, migratePlugin, getSchemaVersion, validateMigrations } from './migrate.js';
 import { MIGRATIONS as READER } from './migrations/reader.js';
 
 const createNotes = { version: 1, up: (db) => db.exec('CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)') };
@@ -171,4 +171,44 @@ test('reader migration 12 lets a feed be marked removed', () => {
   db.prepare("INSERT INTO feeds (title, url, created_at, removed_at) VALUES ('F', 'u', 'now', 'then')").run();
   assert.equal(db.prepare('SELECT removed_at FROM feeds').get().removed_at, 'then');
   assert.equal(db.pragma('user_version', { simple: true }), 12);
+});
+
+test('reader migrations 18 to 23 are reserved and do nothing', () => {
+  const db = new Database(':memory:');
+  migrate(db, READER.slice(0, 17));
+  const tables = () => db.prepare("SELECT name FROM sqlite_master ORDER BY name").all().map((r) => r.name);
+  const at17 = tables();
+  assert.deepEqual(migrate(db, READER.slice(0, 23)), [18, 19, 20, 21, 22, 23]);
+  assert.deepEqual(tables(), at17);
+  for (const m of READER.slice(17, 23)) assert.match(m.description, /^Reserved/);
+});
+
+test('reader migration 24 keeps each plugin\'s schema version, and a plugin\'s migrations run once each, by its id', () => {
+  const db = new Database(':memory:');
+  migrate(db, READER);
+  assert.equal(getPluginVersion(db, 'notes'), 0);
+  assert.deepEqual(migratePlugin(db, 'notes', [createNotes]), [1]);
+  assert.deepEqual(migratePlugin(db, 'notes', [createNotes, addTitle]), [2]);
+  assert.deepEqual(migratePlugin(db, 'notes', [createNotes, addTitle]), []);
+  assert.equal(getPluginVersion(db, 'notes'), 2);
+  assert.equal(getSchemaVersion(db), READER.length, "a plugin's versions never touch the app's");
+  // Another plugin counts from 1 on its own.
+  assert.deepEqual(migratePlugin(db, 'other', [{ version: 1, up: (d) => d.exec('CREATE TABLE other_things (id INTEGER PRIMARY KEY)') }]), [1]);
+  assert.deepEqual(db.prepare('SELECT plugin, version FROM plugin_schema ORDER BY plugin').all(), [{ plugin: 'notes', version: 2 }, { plugin: 'other', version: 1 }]);
+});
+
+test("a plugin's failing migration rolls back and keeps its last good version", () => {
+  const db = new Database(':memory:');
+  migrate(db, READER);
+  const broken = { version: 2, up: (d) => { d.exec('ALTER TABLE notes ADD COLUMN title TEXT'); d.exec('NOT VALID SQL'); } };
+  assert.throws(() => migratePlugin(db, 'notes', [createNotes, broken]));
+  assert.equal(getPluginVersion(db, 'notes'), 1);
+  assert.deepEqual(db.prepare('PRAGMA table_info(notes)').all().map((c) => c.name), ['id', 'body']);
+});
+
+test("a plugin's migrations need its id and consecutive versions", () => {
+  const db = new Database(':memory:');
+  migrate(db, READER);
+  assert.throws(() => migratePlugin(db, undefined, [createNotes]), /id/);
+  assert.throws(() => migratePlugin(db, 'notes', [addTitle]), /consecutive/);
 });

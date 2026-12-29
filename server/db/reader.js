@@ -1,6 +1,7 @@
 import { db, DB_PATH } from './database.js';
 import { makeExcerpt, searchText, tokenizeQuery } from '../utils/text.js';
 import { itemGuid, normalizeDate } from '../utils/articleFields.js';
+import { pluginArticlesAdded } from '../plugins.js';
 
 export { DB_PATH };
 
@@ -117,6 +118,7 @@ const stmts = {
   ),
   getFeedById: db.prepare(`SELECT * FROM feeds WHERE id = ?`),
   getFeedByUrl: db.prepare(`SELECT * FROM feeds WHERE url = ?`),
+  countLiveFeeds: db.prepare(`SELECT COUNT(*) AS n FROM feeds WHERE removed_at IS NULL`),
   getFeedsByFolderId: db.prepare(`SELECT * FROM feeds WHERE folder_id = ? AND removed_at IS NULL`),
   deleteArticlesByFeed: db.prepare(`DELETE FROM articles WHERE feed_id = ?`),
   deleteArticlesByFeedList: (ids) =>
@@ -199,11 +201,33 @@ function reviveFeed(row, data) {
   return toFeed(stmts.getFeedById.get(row.id));
 }
 
-export function createFeed(data) {
-  const existing = stmts.getFeedByUrl.get(data.url);
-  if (existing?.removed_at) return reviveFeed(existing, data);
-  if (existing) throw new Error('Feed already exists');
-  const info = stmts.insertFeed.run({
+/** Thrown by createFeed when following one more source would pass the host's limit. */
+export class SourceLimitError extends Error {
+  constructor(max) {
+    super(`At most ${max} sources`);
+    this.max = max;
+  }
+}
+
+/**
+ * Follows a feed, or brings a removed one back. With maxSources, the count of
+ * followed feeds and the insert are one transaction, so two adds at once
+ * can't both pass the limit (SourceLimitError when it is reached).
+ */
+export function createFeed(data, { maxSources = null } = {}) {
+  return db.transaction(() => {
+    const existing = stmts.getFeedByUrl.get(data.url);
+    if (existing && !existing.removed_at) throw new Error('Feed already exists');
+    if (Number.isInteger(maxSources) && stmts.countLiveFeeds.get().n >= maxSources) throw new SourceLimitError(maxSources);
+    if (existing) return reviveFeed(existing, data);
+    const info = stmts.insertFeed.run(newFeedRow(data));
+    return toFeed(stmts.getFeedById.get(info.lastInsertRowid));
+  })();
+}
+
+// A new feed's row, from what createFeed was given.
+function newFeedRow(data) {
+  return {
     folder_id: data.folderId ?? null,
     title: data.title,
     url: data.url,
@@ -212,8 +236,7 @@ export function createFeed(data) {
     description: data.description ?? null,
     last_refreshed: data.lastRefreshed ?? null,
     created_at: new Date().toISOString(),
-  });
-  return toFeed(stmts.getFeedById.get(info.lastInsertRowid));
+  };
 }
 
 /** Removed feeds kept for their saved articles (their names label those saves). */
@@ -357,18 +380,19 @@ export function bulkInsertArticles(feedId, items) {
   if (toInsert.length === 0) return 0;
 
   const now = new Date().toISOString();
-  let count = 0;
+  const added = [];
   db.transaction(() => {
     for (const a of toInsert) {
       const row = articleRow(feedId, a, now);
       const info = insertArticle.run(row);
       if (info.changes > 0) {
         indexArticle.run(info.lastInsertRowid, searchText(row.summary, row.content));
-        count++;
+        added.push(Number(info.lastInsertRowid));
       }
     }
   })();
-  return count;
+  pluginArticlesAdded(db, added);
+  return added.length;
 }
 
 // List view of articles (no full content). view: all | feed | folder | saved | today

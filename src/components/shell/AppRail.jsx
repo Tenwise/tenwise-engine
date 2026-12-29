@@ -46,7 +46,7 @@ export default function AppRail({ activeView, onViewChange, counts, actions }) {
         <button type="button" onClick={actions.onToggleSidebar} title="Show or hide the sidebar ([)" aria-label="Show or hide the sidebar" className="mb-2 flex h-[var(--pane-header-height)] cursor-pointer items-center border-0 bg-transparent p-0">
           <img src="/tenwise-icon.svg" alt="" className="size-8 rounded-lg" />
         </button>
-        {NAV_ITEMS.map(({ type, label, iconTitle, Icon }) => (
+        {NAV_ITEMS.filter((item) => item.rail !== false).map(({ type, label, iconTitle, Icon }) => (
           <RailButton key={type} tour={`nav-${type}`} label={iconTitle || label} active={isActive(activeView, type)} dot={DOT_FOR[type]?.(counts)} onClick={() => onViewChange({ type })}>
             <Icon />
           </RailButton>

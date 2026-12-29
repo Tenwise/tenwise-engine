@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { decodeBody, readCapped } from './fetchText.js';
+import { decodeBody, fetchText, readCapped } from './fetchText.js';
 
 const latin1 = (s) => Uint8Array.from([...s].map((c) => c.charCodeAt(0)));
 
@@ -56,4 +56,24 @@ test('a small gzip body that would expand past the cap is refused without expand
   }));
   await assert.rejects(readCapped(new Response(body), 1024 * 1024), /Response too large/);
   assert.ok(expanded < 4 * 1024 * 1024, `expanded only ${expanded} bytes of 20 MB`);
+});
+
+// A response whose body says whether it was cancelled, from a stubbed single hop
+// (a public literal IP needs no DNS lookup, so nothing leaves this machine).
+function refusable(status, headers = {}) {
+  const seen = { cancelled: false };
+  const body = new ReadableStream({ pull(controller) { controller.enqueue(new Uint8Array(1024)); }, cancel() { seen.cancelled = true; } });
+  return { request: async () => new Response(body, { status, headers }), seen };
+}
+
+test('a refused status cancels the body before it throws (SEC1-L17)', async () => {
+  const { request, seen } = refusable(503);
+  await assert.rejects(fetchText('http://93.184.216.34/feed', { request }), (err) => err.status === 503);
+  assert.equal(seen.cancelled, true);
+});
+
+test('a Content-Length over the cap cancels the body before it throws (SEC1-L17)', async () => {
+  const { request, seen } = refusable(200, { 'content-length': String(20 * 1024 * 1024) });
+  await assert.rejects(fetchText('http://93.184.216.34/feed', { request, maxBytes: 1024 }), /Response too large/);
+  assert.equal(seen.cancelled, true);
 });

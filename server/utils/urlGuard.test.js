@@ -149,3 +149,18 @@ test('safeFetch does not reach a loopback server through an IPv4-mapped literal'
     server.close();
   }
 });
+
+test('safeFetch cancels a redirect\'s body before following it (SEC1-L17)', async () => {
+  let cancelled = 0;
+  const body = () => new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(1024)); }, cancel() { cancelled += 1; } });
+  let calls = 0;
+  const request = async () => {
+    calls += 1;
+    return calls < 3
+      ? new Response(body(), { status: 302, headers: { location: `http://93.184.216.3${calls}/` } })
+      : new Response('final', { status: 200 });
+  };
+  const res = await safeFetch('http://93.184.216.34/', {}, request);
+  assert.equal(await res.text(), 'final');
+  assert.equal(cancelled, 2);
+});

@@ -55,10 +55,17 @@ export function iconLinksInHtml(html, baseUrl) {
     .map((icon) => icon.url);
 }
 
-async function fetchIcon(url) {
+// A body that won't be read is cancelled, so its connection is let go.
+const discard = (res) => res?.body?.cancel().catch(() => {});
+
+/** One candidate icon: { type, body } or null. `fetch` is safeFetch's signature (tests pass a stub). */
+export async function fetchIcon(url, fetch = get) {
   if (url.startsWith('data:')) return null;
-  const res = await get(url);
-  if (!isImageResponse(res)) return null;
+  const res = await fetch(url);
+  if (!isImageResponse(res)) {
+    await discard(res);
+    return null;
+  }
   const body = await readCapped(res, MAX_ICON_BYTES).catch(() => null);
   return body && isAcceptableSize(body) ? { type: mimeType(res), body } : null;
 }
@@ -67,7 +74,10 @@ async function candidateUrls(host) {
   const origin = `https://${host}/`;
   const fallback = new URL('/favicon.ico', origin).href;
   const res = await get(origin).catch(() => null);
-  if (!res?.ok) return [fallback];
+  if (!res?.ok) {
+    await discard(res);
+    return [fallback];
+  }
   const page = await readCapped(res, MAX_PAGE_BYTES).catch(() => null);
   if (!page) return [fallback];
   return [...iconLinksInHtml(decodeBody(page, res.headers.get('content-type')), res.url || origin), fallback];

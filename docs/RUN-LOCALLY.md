@@ -101,7 +101,7 @@ cp ~/Downloads/tenwise-library-*.db data/reader.db
 npm run dev
 ```
 
-Never copy over the `reader.db` of an engine that is running. To keep the library somewhere else, put the file in that folder as `reader.db` and start the engine with `TENWISE_DATA_DIR=<folder>`. Update the engine first (below), so it knows everything the app saved; your own AI key, if you added one in the app, isn't in the download.
+Never copy over the `reader.db` of an engine that is running. To keep the library somewhere else, put the file in that folder as `reader.db` and start the engine with `TENWISE_DATA_DIR=<folder>`. Update the engine first (below), so it opens the newest library. What only the Tenwise app has, such as Studio, theses and From your archive, stays in the file, and the engine leaves it alone. Your own AI key, if you added one in the app, isn't in the download.
 
 ## Update
 

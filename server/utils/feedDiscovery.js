@@ -38,20 +38,31 @@ function addUnique(feeds, candidates) {
   return feeds;
 }
 
-/** Feed links advertised in a page: <link rel="alternate"> tags, then feed-like anchors. */
+// An href as an absolute http(s) URL, or null: a javascript:, data: or other
+// scheme, or an href URL can't read, is never offered as a feed.
+function webUrl(href, baseUrl) {
+  if (!href) return null;
+  try {
+    const url = new URL(href, baseUrl);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Feed links advertised in a page, http(s) only: <link rel="alternate"> tags, then feed-like anchors. */
 export function feedsInHtml(html, baseUrl) {
   const $ = cheerio.load(html);
   const feeds = [];
   $(FEED_LINK_SELECTOR).each((_, el) => {
-    const href = $(el).attr('href');
-    if (href) feeds.push({ url: new URL(href, baseUrl).href, title: $(el).attr('title') || '', type: 'discovered' });
+    const url = webUrl($(el).attr('href'), baseUrl);
+    if (url) feeds.push({ url, title: $(el).attr('title') || '', type: 'discovered' });
   });
   const anchors = [];
   $(FEED_ANCHOR_SELECTOR).each((_, el) => {
     const href = $(el).attr('href');
-    if (href && looksLikeFeedHref(href)) {
-      anchors.push({ url: new URL(href, baseUrl).href, title: $(el).text().trim(), type: 'link' });
-    }
+    const url = href && looksLikeFeedHref(href) ? webUrl(href, baseUrl) : null;
+    if (url) anchors.push({ url, title: $(el).text().trim(), type: 'link' });
   });
   return addUnique(feeds, anchors);
 }
@@ -65,7 +76,12 @@ async function fetchPageFeeds(baseUrl, request) {
       },
       signal: AbortSignal.timeout(10000),
     }, request);
-    return response.ok ? feedsInHtml(await response.text(), baseUrl) : [];
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      return [];
+    }
+    // At most READ_MAX_BYTES of the page, as for a feed: a page with no end can't hold the server.
+    return feedsInHtml(decodeBody(await readCapped(response, READ_MAX_BYTES), response.headers.get('content-type')), baseUrl);
   } catch {
     return []; // HTML fetch failed; the caller falls back to probing
   }
@@ -99,7 +115,11 @@ async function feedText(url, request) {
     headers: { 'User-Agent': 'RSS-Feed-Reader/1.0', 'Accept': 'application/rss+xml, application/atom+xml, application/xml;q=0.9' },
     signal: AbortSignal.timeout(READ_TIMEOUT_MS),
   }, request);
-  if (!resp.ok) throw new Error(`Status code ${resp.status}`);
+  if (!resp.ok) {
+    // Let the connection go: an unread body holds it open (SEC1-L17).
+    await resp.body?.cancel().catch(() => {});
+    throw new Error(`Status code ${resp.status}`);
+  }
   return decodeBody(await readCapped(resp, READ_MAX_BYTES), resp.headers.get('content-type'));
 }
 

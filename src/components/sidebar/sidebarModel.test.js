@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feedsInFolders, folderUnread, groupFeeds, isActive, menuOpener } from './sidebarModel.js';
+import { feedsInFolders, folderUnread, groupFeeds, isActive, menuOpener, placeNavItems } from './sidebarModel.js';
 
 test('groupFeeds keeps feed order within folders and collects uncategorized feeds', () => {
   const feeds = [{ id: 1, folderId: 7 }, { id: 2 }, { id: 3, folderId: 7 }, { id: 4, folderId: 8 }];
@@ -52,4 +52,16 @@ test('feedsInFolders: a feed a sidebar section shows leaves Folders', () => {
   const sections = [{ id: 'plain' }, { id: 'inbox', hidesFeed: (f) => f.url.includes('/inbox/') }];
   assert.deepEqual(feedsInFolders(feeds, sections).map((f) => f.id), [1]);
   assert.deepEqual(feedsInFolders(feeds, []).map((f) => f.id), [1, 2]);
+});
+
+test('placeNavItems puts a plugin entry after the one it names, else at the end, keeping plugin order', () => {
+  const own = [{ type: 'all' }, { type: 'highlights' }, { type: 'library' }];
+  const placed = placeNavItems(own, [
+    { type: 'studio' },
+    { type: 'theses', after: 'highlights' },
+    { type: 'second', after: 'highlights' },
+    { type: 'lost', after: 'nowhere' },
+  ]);
+  assert.deepEqual(placed.map((item) => item.type), ['all', 'highlights', 'theses', 'second', 'library', 'studio', 'lost']);
+  assert.equal(own.length, 3, 'the app list is left alone');
 });

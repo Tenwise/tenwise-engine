@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fetchSummaries } from '../utils/api.js';
+import { fetchArticle, fetchSummaries } from '../utils/api.js';
 import { on } from '../lib/appEvents.js';
 
 // Where the open article was last seen in the list, so that when it leaves
@@ -49,7 +49,8 @@ export function useSummaryCount(viewType) {
  * reads it in All Articles; selectInView(id) selects an item in the open
  * screen. The 'open-view' event ({ type, id, since? }) opens a view at an item, for
  * example a plugin's after it saves one; `since` shows only what arrived after
- * that time (GRO-22).
+ * that time (GRO-22). The 'open-article' event ({ id }) reads one article, as
+ * a plugin does to open a note on a save.
  */
 export function useLibraryNavigation(activeView, setActiveView, setSelectedArticle) {
   const openFromLibrary = useCallback((article) => {
@@ -58,5 +59,6 @@ export function useLibraryNavigation(activeView, setActiveView, setSelectedArtic
   }, [setActiveView, setSelectedArticle]);
   const selectInView = useCallback((id) => setActiveView({ type: activeView.type, id }), [activeView.type, setActiveView]);
   useEffect(() => on('open-view', ({ type, id, since }) => setActiveView(since ? { type, id, since } : { type, id })), [setActiveView]);
+  useEffect(() => on('open-article', ({ id }) => { fetchArticle(id).then(openFromLibrary).catch(() => {}); }), [openFromLibrary]);
   return { openFromLibrary, selectInView };
 }

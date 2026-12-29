@@ -49,16 +49,24 @@ export async function readCapped(res, maxBytes) {
   return Buffer.concat(chunks, size);
 }
 
+// Throws `error` for a response that won't be read, cancelling its body first:
+// an unread body holds the connection open until it is collected (SEC1-L17).
+async function refuse(res, error) {
+  await res.body?.cancel().catch(() => {});
+  throw error;
+}
+
 /**
  * Requests `url` (a GET unless `method` says otherwise, with an optional
  * `body`) and resolves to { text, url } (url = the final URL after
  * redirects). Throws on a non-2xx status (the error carries `status`), a
- * timeout, or a body over maxBytes.
+ * timeout, or a body over maxBytes. `request` is safeFetch's single-hop call
+ * (tests pass a stub).
  */
-export async function fetchText(url, { method, headers = {}, body, timeoutMs = 15000, maxBytes = DEFAULT_MAX_BYTES } = {}) {
-  const res = await safeFetch(url, { method, headers, body, signal: AbortSignal.timeout(timeoutMs) });
-  if (!res.ok) throw Object.assign(new Error(`Status code ${res.status}`), { status: res.status });
-  if (Number(res.headers.get('content-length')) > maxBytes) throw new Error('Response too large');
+export async function fetchText(url, { method, headers = {}, body, timeoutMs = 15000, maxBytes = DEFAULT_MAX_BYTES, request } = {}) {
+  const res = await safeFetch(url, { method, headers, body, signal: AbortSignal.timeout(timeoutMs) }, request);
+  if (!res.ok) await refuse(res, Object.assign(new Error(`Status code ${res.status}`), { status: res.status }));
+  if (Number(res.headers.get('content-length')) > maxBytes) await refuse(res, new Error('Response too large'));
   const bytes = await readCapped(res, maxBytes);
   return { text: decodeBody(bytes, res.headers.get('content-type')), url: res.url || url };
 }
